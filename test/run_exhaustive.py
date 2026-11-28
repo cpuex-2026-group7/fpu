@@ -6,8 +6,8 @@ Verilator + C++ マルチスレッドで全数検証する。
 
 使用例:
   python3 test/run_exhaustive.py itof --latency 2
-  python3 test/run_exhaustive.py ftoi --latency 2
-  python3 test/run_exhaustive.py fsqrt
+  python3 test/run_exhaustive.py ftoi --latency 1
+  python3 test/run_exhaustive.py fsqrt --latency 2
 """
 
 from __future__ import annotations
@@ -25,7 +25,11 @@ EXHAUSTIVE_DIR = TEST_DIR / "exhaustive"
 WORK_DIR = TEST_DIR / "work" / "verilator"
 
 SUPPORTED_OPS = ("itof", "ftoi", "fsqrt")
-PIPE_OPS = {"itof", "ftoi"}
+DEFAULT_LATENCIES: dict[str, int] = {
+    "itof": 2,
+    "ftoi": 1,
+    "fsqrt": 2,
+}
 
 
 def _rel_str(path: Path) -> str:
@@ -36,7 +40,7 @@ def _rel_str(path: Path) -> str:
         return str(path)
 
 
-def build_and_run(op: str, latency: int, timeout: int, threads: int, force_rebuild: bool) -> int:
+def build_and_run(op: str, latency: int, threads: int, force_rebuild: bool) -> int:
     if shutil.which("verilator") is None:
         print("[ERROR] verilator が見つかりません。`brew install verilator` でインストールしてください。", file=sys.stderr)
         return 1
@@ -87,11 +91,7 @@ def build_and_run(op: str, latency: int, timeout: int, threads: int, force_rebui
         print(f"[ERROR] Verilator ビルドに失敗しました (rc={build.returncode})", file=sys.stderr)
         return 1
 
-    run_cmd = [_rel_str(exe_path), "--threads", str(threads)]
-    if op in PIPE_OPS:
-        run_cmd.extend(["--latency", str(latency)])
-    else:
-        run_cmd.extend(["--timeout", str(timeout)])
+    run_cmd = [_rel_str(exe_path), "--threads", str(threads), "--latency", str(latency)]
 
     print(f"[run]   {' '.join(run_cmd)}")
     res = subprocess.run(run_cmd, cwd=REPO_ROOT)
@@ -101,8 +101,12 @@ def build_and_run(op: str, latency: int, timeout: int, threads: int, force_rebui
 def main() -> int:
     parser = argparse.ArgumentParser(description="1入力 FPU 命令 (itof/ftoi/fsqrt) Verilator 全数テストランナー")
     parser.add_argument("op", choices=SUPPORTED_OPS, help="対象命令 (itof, ftoi, fsqrt)")
-    parser.add_argument("--latency", type=int, default=2, help="itof / ftoi のパイプラインレイテンシ段数 (既定: 2)")
-    parser.add_argument("--timeout", type=int, default=1000, help="fsqrt のタイムアウトサイクル数 (既定: 1000)")
+    parser.add_argument(
+        "--latency",
+        type=int,
+        default=None,
+        help="パイプラインレイテンシ段数 (省略時は既定段数: itof=2, ftoi=1, fsqrt=2)",
+    )
     parser.add_argument(
         "--threads",
         type=int,
@@ -112,10 +116,10 @@ def main() -> int:
     parser.add_argument("--rebuild", action="store_true", help="ビルドキャッシュを削除して再ビルド")
     args = parser.parse_args()
 
+    lat = args.latency if args.latency is not None else DEFAULT_LATENCIES[args.op]
     return build_and_run(
         op=args.op,
-        latency=args.latency,
-        timeout=args.timeout,
+        latency=lat,
         threads=args.threads,
         force_rebuild=args.rebuild,
     )

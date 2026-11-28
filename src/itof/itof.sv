@@ -2,8 +2,8 @@
 `default_nettype none
 
 module itof (
-  input  wire logic        clk,
-  input  wire logic [31:0] rs1_val,
+  input wire logic        clk,
+  input wire logic [31:0] rs1_val,
 
   output logic [31:0] result
 );

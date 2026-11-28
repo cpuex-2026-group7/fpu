@@ -1,19 +1,11 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-// issuedが立ったサイクルのrs1_val/rs2_valで演算を始める
-// 終わったら1サイクルだけdoneを立て、そのサイクルのresultを結果とする
-// abort_ffが来たら、次のサイクルから新しいissuedを受けられるようにし、abortした演算のdoneは出さない
-// abort_ffのサイクルのdoneはどちらでもよい。idleのときのabort_ffは無視してよい
 module fdiv (
   input wire logic        clk,
-  input wire logic        rst,
-  input wire logic        issued,
-  input wire logic        abort_ff,
   input wire logic [31:0] rs1_val,
   input wire logic [31:0] rs2_val,
 
-  output logic        done,
   output logic [31:0] result
 );
 
@@ -28,12 +20,10 @@ module fdiv (
   logic [7:0]  e1_ff, e2_ff;
   logic [22:0] f1_ff;
   logic [12:0] dx_ff;
-  logic        s1_valid_ff;
 
   always_ff @(posedge clk) begin
     {s1_ff, e1_ff, f1_ff} <= rs1_val;
     {s2_ff, e2_ff, dx_ff} <= {rs2_val[31:23], rs2_val[12:0]};
-    s1_valid_ff           <= !rst && issued;
   end
 
   // =========================================================
@@ -74,7 +64,6 @@ module fdiv (
   logic        exp0_lt0_s1_ff, exp0_eq0_s1_ff;
   logic        uf1_s1_ff;
   logic [22:0] f1_s1_ff;
-  logic        s2_valid_ff;
 
   always_ff @(posedge clk) begin
     p_inv_ff       <= {b, 12'h800} - {9'd0, prod_inv};
@@ -85,7 +74,6 @@ module fdiv (
     exp0_eq0_s1_ff <= exp0_eq0_s1;
     uf1_s1_ff      <= uf1_s1;
     f1_s1_ff       <= f1_ff;
-    s2_valid_ff    <= !rst && !abort_ff && s1_valid_ff;
   end
 
   // =========================================================
@@ -106,7 +94,6 @@ module fdiv (
   logic [7:0]   exp0_s2_ff, exp1_s2_ff;
   logic         exp0_lt0_s2_ff, exp0_eq0_s2_ff;
   logic         uf1_s2_ff;
-  logic         done_ff;
 
   always_ff @(posedge clk) begin
     prod_hi_ff     <= prod_mul[47:23];
@@ -116,15 +103,12 @@ module fdiv (
     exp0_lt0_s2_ff <= exp0_lt0_s1_ff;
     exp0_eq0_s2_ff <= exp0_eq0_s1_ff;
     uf1_s2_ff      <= uf1_s1_ff;
-    done_ff        <= !rst && !abort_ff && s2_valid_ff;
   end
 
   // =========================================================
   // 3段目
   // =========================================================
   // 結果生成
-  assign done = done_ff;
-
   always_comb begin
     if (prod_hi_ff[47]) begin
       result = uf1_s2_ff ? 32'h0000_0000 : {s_s2_ff, exp1_s2_ff, prod_hi_ff[46:24]};

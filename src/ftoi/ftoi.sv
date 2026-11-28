@@ -3,8 +3,8 @@
 
 // 丸めは最近接丸め(四捨五入)
 module ftoi (
-  input  wire logic        clk,
-  input  wire logic [31:0] rs1_val,
+  input wire logic        clk,
+  input wire logic [31:0] rs1_val,
 
   output logic [31:0] result
 );

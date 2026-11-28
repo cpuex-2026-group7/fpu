@@ -1,18 +1,10 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-// issuedが立ったサイクルのrs1_val/rs2_valで演算を始める
-// 終わったら1サイクルだけdoneを立て、そのサイクルのresultを結果とする
-// abort_ffが来たら、次のサイクルから新しいissuedを受けられるようにし、abortした演算のdoneは出さない
-// abort_ffのサイクルのdoneはどちらでもよい。idleのときのabort_ffは無視してよい
 module fsqrt (
   input wire logic        clk,
-  input wire logic        rst,
-  input wire logic        issued,
-  input wire logic        abort_ff,
   input wire logic [31:0] rs1_val,
 
-  output logic        done,
   output logic [31:0] result
 );
 
@@ -23,12 +15,10 @@ module fsqrt (
     rom_q_ff <= rom[rs1_val[23:14]];
   end
 
-  logic        issued_ff;
   logic [13:0] dx_ff;
   logic [7:0]  exp_in_ff;
 
   always_ff @(posedge clk) begin
-    issued_ff <= !rst && issued;
     dx_ff     <= rs1_val[13:0];
     exp_in_ff <= rs1_val[30:23];
   end
@@ -56,20 +46,17 @@ module fsqrt (
   (* use_dsp = "yes" *) logic [35:0] p_ff;
   logic [7:0] exp_out_ff;
   logic       is_zero_ff;
-  logic       done_ff;
 
   always_ff @(posedge clk) begin
     p_ff       <= {b, 13'h1000} + {9'd0, prod};
     exp_out_ff <= exp_sum[8:1];
     is_zero_ff <= is_zero;
-    done_ff    <= !rst && !abort_ff && issued_ff;
   end
 
   // =========================================================
   // 2段目
   // =========================================================
   // 結果生成
-  assign done = done_ff;
   assign result = is_zero_ff ? 32'h0000_0000 : {1'b0, exp_out_ff, p_ff[35:13]};
 
   // =========================================================

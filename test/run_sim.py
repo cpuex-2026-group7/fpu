@@ -5,11 +5,12 @@
   # 検証基盤自身のセルフテスト (RTL 不要)
   python3 test/run_sim.py --self-test
 
-  # 単一モジュールのシミュレーション＆精度検証 (パイプライン組は --latency を指定)
-  python3 test/run_sim.py fadd --latency 3
-  python3 test/run_sim.py fmul --latency 3
-  python3 test/run_sim.py fdiv
-  python3 test/run_sim.py fsqrt
+  # 単一モジュールのシミュレーション＆精度検証 (--latency 省略時は各命令の確定段数を使用)
+  python3 test/run_sim.py fadd --latency 2
+  python3 test/run_sim.py fmul --latency 1
+  python3 test/run_sim.py fdiv --latency 3
+  python3 test/run_sim.py fsqrt --latency 2
+  python3 test/run_sim.py all
 
   # テストベクタのみ生成 (Vivado xsim 向け)
   python3 test/run_sim.py --gen-only all
@@ -51,8 +52,15 @@ from ref.spec_checker import (  # noqa: E402
 )
 from vectors.gen_vectors import ALL_OPS, generate_op_vectors  # noqa: E402
 
-PIPE_OPS = {"fadd", "fmul", "ftoi", "itof"}
-MULTI_OPS = {"fdiv", "fsqrt"}
+# 全6命令が固定レイテンシ・フルパイプライン (II = 1)
+DEFAULT_LATENCIES: dict[str, int] = {
+    "fadd": 2,
+    "fmul": 1,
+    "fdiv": 3,
+    "fsqrt": 2,
+    "ftoi": 1,
+    "itof": 2,
+}
 
 
 def check_hex_files(op: str, vec_path: Path, out_path: Path) -> SummaryReport:
@@ -121,9 +129,7 @@ def run_iverilog_sim(
     op: str,
     vec_path: Path,
     latency: int,
-    timeout: int,
     wave: bool,
-    skip_proto: bool,
 ) -> tuple[bool, Path]:
     """src/<op>/*.sv と test/tb/tb_<op>.sv を iverilog + vvp で実行する."""
     src_dir = REPO_ROOT / "src" / op
@@ -166,13 +172,8 @@ def run_iverilog_sim(
         _rel_str(vvp_path),
         f"+VEC={_rel_str(vec_path)}",
         f"+OUT={_rel_str(out_path)}",
+        f"+LATENCY={latency}",
     ]
-    if op in PIPE_OPS:
-        run_cmd.append(f"+LATENCY={latency}")
-    else:
-        run_cmd.append(f"+TIMEOUT={timeout}")
-        if skip_proto:
-            run_cmd.append("+SKIP_PROTO=1")
     if wave:
         run_cmd.append(f"+VCD={_rel_str(vcd_path)}")
 
@@ -306,13 +307,16 @@ def main() -> int:
     parser.add_argument("--check-only", action="store_true", help="外部シミュレータ出力の精度検証のみ実行")
     parser.add_argument("--vec", type=Path, help="--check-only 用の入力ベクタファイル")
     parser.add_argument("--out", type=Path, help="--check-only 用の出力 HEX ファイル")
-    parser.add_argument("--latency", type=int, default=1, help="パイプライン組 (fadd/fmul/ftoi/itof) のレイテンシ段数 (既定: 1)")
-    parser.add_argument("--timeout", type=int, default=1000, help="マルチサイクル組 (fdiv/fsqrt) のタイムアウトサイクル数")
+    parser.add_argument(
+        "--latency",
+        type=int,
+        default=None,
+        help="パイプラインレイテンシ段数 (省略時は各命令の確定段数: fadd=2, fmul=1, fdiv=3, fsqrt=2, ftoi=1, itof=2)",
+    )
     parser.add_argument("--num-random", type=int, default=2000, help="ランダムベクタ生成数 (既定: 2000)")
     parser.add_argument("--seed", type=int, default=42, help="乱数シード (既定: 42)")
     parser.add_argument("--reuse-vectors", action="store_true", help="既存の test/vectors/data/<op>.hex を再利用")
     parser.add_argument("--wave", action="store_true", help="波形ファイル (test/work/<op>.vcd) を出力")
-    parser.add_argument("--skip-proto", action="store_true", help="fdiv/fsqrt の abort_ff プロトコルテストをスキップ")
     args = parser.parse_args()
 
     if args.self_test:
@@ -344,13 +348,12 @@ def main() -> int:
         if not args.reuse_vectors or not vec_path.exists():
             vec_path = generate_op_vectors(op, vec_dir, num_random=args.num_random, seed=args.seed)
 
+        lat = args.latency if args.latency is not None else DEFAULT_LATENCIES[op]
         sim_ok, out_path = run_iverilog_sim(
             op=op,
             vec_path=vec_path,
-            latency=args.latency,
-            timeout=args.timeout,
+            latency=lat,
             wave=args.wave,
-            skip_proto=args.skip_proto,
         )
         if not sim_ok:
             overall_ok = False

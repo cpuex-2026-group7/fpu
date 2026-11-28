@@ -2,9 +2,9 @@
 `default_nettype none
 
 module fmul (
-  input  wire logic        clk,
-  input  wire logic [31:0] rs1_val,
-  input  wire logic [31:0] rs2_val,
+  input wire logic        clk,
+  input wire logic [31:0] rs1_val,
+  input wire logic [31:0] rs2_val,
 
   output logic [31:0] result
 );
