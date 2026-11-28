@@ -23,14 +23,14 @@ module fsqrt (
     rom_q_ff <= rom[rs1_val[23:14]];
   end
 
+  logic        issued_ff;
   logic [13:0] dx_ff;
   logic [7:0]  exp_in_ff;
-  logic        issued_ff;
 
   always_ff @(posedge clk) begin
+    issued_ff <= !rst && issued;
     dx_ff     <= rs1_val[13:0];
     exp_in_ff <= rs1_val[30:23];
-    issued_ff <= !rst && issued;
   end
 
   // =========================================================
@@ -54,9 +54,9 @@ module fsqrt (
 
   // ラッチ
   (* use_dsp = "yes" *) logic [35:0] p_ff;
-  logic [7:0]  exp_out_ff;
-  logic        is_zero_ff;
-  logic        done_ff;
+  logic [7:0] exp_out_ff;
+  logic       is_zero_ff;
+  logic       done_ff;
 
   always_ff @(posedge clk) begin
     p_ff       <= {b, 13'h1000} + {9'd0, prod};
