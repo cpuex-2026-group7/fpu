@@ -403,7 +403,6 @@ module fdiv (
     rom[1020] = 36'h008040807; rom[1021] = 36'h006024805; rom[1022] = 36'h004010803; rom[1023] = 36'h002004801;
 end
 
-
 endmodule
 
 `default_nettype wire
