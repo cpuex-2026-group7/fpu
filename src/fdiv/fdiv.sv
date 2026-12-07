@@ -88,36 +88,16 @@ module fdiv (
   (* use_dsp = "yes" *) logic [47:0] prod_mul;
   assign prod_mul = m_a * inv_b;
 
-  // ラッチ
-  logic [47:23] prod_hi_ff;
-  logic         s_s2_ff;
-  logic [7:0]   exp0_s2_ff, exp1_s2_ff;
-  logic         exp0_lt0_s2_ff, exp0_eq0_s2_ff;
-  logic         uf1_s2_ff;
-
-  always_ff @(posedge clk) begin
-    prod_hi_ff     <= prod_mul[47:23];
-    s_s2_ff        <= s_s1_ff;
-    exp0_s2_ff     <= exp0_s1_ff;
-    exp1_s2_ff     <= exp1_s1_ff;
-    exp0_lt0_s2_ff <= exp0_lt0_s1_ff;
-    exp0_eq0_s2_ff <= exp0_eq0_s1_ff;
-    uf1_s2_ff      <= uf1_s1_ff;
-  end
-
-  // =========================================================
-  // 3段目
-  // =========================================================
   // 結果生成
   always_comb begin
-    if (prod_hi_ff[47]) begin
-      result = uf1_s2_ff ? 32'h0000_0000 : {s_s2_ff, exp1_s2_ff, prod_hi_ff[46:24]};
-    end else if (exp0_lt0_s2_ff) begin
+    if (prod_mul[47]) begin
+      result = uf1_s1_ff ? 32'h0000_0000 : {s_s1_ff, exp1_s1_ff, prod_mul[46:24]};
+    end else if (exp0_lt0_s1_ff) begin
       result = 32'h0000_0000;
-    end else if (exp0_eq0_s2_ff) begin
-      result = {s_s2_ff, 8'd1, 23'd0};
+    end else if (exp0_eq0_s1_ff) begin
+      result = {s_s1_ff, 8'd1, 23'd0};
     end else begin
-      result = {s_s2_ff, exp0_s2_ff, prod_hi_ff[45:23]};
+      result = {s_s1_ff, exp0_s1_ff, prod_mul[45:23]};
     end
   end
 
