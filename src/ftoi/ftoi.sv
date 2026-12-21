@@ -46,8 +46,18 @@ module ftoi (
   assign base     = is_small ? 32'd0 : (abs_int ^ {32{s}});
   assign cin      = is_small ? 1'b0  : (s ^ r);
 
+  // ラッチ
+  logic [31:0] result_ff;
+
+  always_ff @(posedge clk) begin
+    result_ff <= base + {31'd0, cin};
+  end
+
+  // =========================================================
+  // 2段目
+  // =========================================================
   // 結果生成
-  assign result = base + {31'd0, cin};
+  assign result = result_ff;
 
 endmodule
 
