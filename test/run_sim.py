@@ -46,19 +46,21 @@ from ref.spec_checker import (  # noqa: E402
     check_fadd,
     check_fdiv,
     check_fmul,
+    check_frsqrt,
     check_fsqrt,
     check_ftoi,
     check_itof,
 )
 from vectors.gen_vectors import ALL_OPS, generate_op_vectors  # noqa: E402
 
-# 全6命令が固定レイテンシ・フルパイプライン (II = 1)
+# 全命令が固定レイテンシ・フルパイプライン (II = 1)
 DEFAULT_LATENCIES: dict[str, int] = {
     "fadd": 2,
     "fmul": 1,
     "fdiv": 3,
     "fsqrt": 2,
-    "ftoi": 1,
+    "frsqrt": 2,
+    "ftoi": 2,
     "itof": 2,
 }
 
@@ -101,6 +103,10 @@ def check_hex_files(op: str, vec_path: Path, out_path: Path) -> SummaryReport:
             a_u = int(parts[0], 16)
             res = check_fsqrt(a_u, res_u)
             desc = f"fsqrt(0x{a_u:08x})"
+        elif op == "frsqrt":
+            a_u = int(parts[0], 16)
+            res = check_frsqrt(a_u, res_u)
+            desc = f"frsqrt(0x{a_u:08x})"
         elif op == "ftoi":
             a_u = int(parts[0], 16)
             res = check_ftoi(a_u, res_u)
@@ -238,6 +244,16 @@ def run_self_test() -> int:
     assert check_fsqrt(0x80000000, 0x00000000).passed
     assert not check_fsqrt(0x00000000, 0x00800000).passed
 
+    # 5b. frsqrt 境界テスト (bound = max((1/sqrt(A))*2^-20, eps), 0.0 -> 0.0)
+    # 1/sqrt(1.0) = 1.0: +7ulp PASS, +8ulp FAIL; -15ulp (0x3F7FFFF1) PASS, -16ulp (0x3F7FFFF0, 差 2^-20) FAIL
+    assert check_frsqrt(0x3F800000, 0x3F800007).passed
+    assert not check_frsqrt(0x3F800000, 0x3F800008).passed
+    assert check_frsqrt(0x3F800000, 0x3F7FFFF1).passed
+    assert not check_frsqrt(0x3F800000, 0x3F7FFFF0).passed
+    assert check_frsqrt(0x00000000, 0x00000000).passed
+    assert check_frsqrt(0x80000000, 0x00000000).passed
+    assert not check_frsqrt(0x00000000, 0x00800000).passed
+
     # 6. ftoi 境界テスト (.5 の tie は上下どちらも PASS、それ以外は最近接のみ PASS)
     assert check_ftoi(0x3F000000, i32_to_u32(0)).passed       # 0.5 -> 0 PASS
     assert check_ftoi(0x3F000000, i32_to_u32(1)).passed       # 0.5 -> 1 PASS
@@ -277,6 +293,10 @@ def run_self_test() -> int:
                 # セルフテストでは float64 sqrt から近似して RNE (単精度24bitに対し倍精度53bitは十分)
                 val = float(bits_to_fraction(a))
                 out_u = fraction_to_rne_fp32(Fraction(math.sqrt(val)))
+            elif op == "frsqrt":
+                a = int(p[0], 16)
+                val = float(bits_to_fraction(a))
+                out_u = 0x00000000 if val == 0.0 else fraction_to_rne_fp32(Fraction(1.0 / math.sqrt(val)))
             elif op == "ftoi":
                 a = bits_to_fraction(int(p[0], 16))
                 out_u = i32_to_u32(round(a))

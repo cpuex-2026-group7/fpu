@@ -217,4 +217,70 @@ inline FsqrtCheck check_fsqrt(uint32_t a_u, uint32_t res_u) {
   return {ok, ref_u, u_err, ratio};
 }
 
+// frsqrt 厳密判定 (float_spec.pdf fdiv/fsqrt 準拠独自基準 / A案):
+//   - A == 0 (exp_a == 0): exp_r == 0 (0.0) を返すこと
+//   - 0 < A < 2^127: |R - 1/sqrt(A)| < max((1/sqrt(A)) * 2^-20, 2^-126)
+//   __uint128_t の整数平方不等式 (1 - 2^-20)^2 < A * R^2 < (1 + 2^-20)^2 で
+//   丸め誤差ゼロの厳密判定を行う。
+inline FsqrtCheck check_frsqrt(uint32_t a_u, uint32_t res_u) {
+  uint32_t exp_a = (a_u >> 23) & 0xFFu;
+  uint32_t frac_a = a_u & 0x7FFFFFu;
+
+  if (exp_a == 0u) {
+    bool ok = ((res_u & 0x7F800000u) == 0u);
+    return {ok, 0x00000000u, ulp_diff(res_u, 0x00000000u), ok ? 0.0 : 1e300};
+  }
+
+  float a_f;
+  std::memcpy(&a_f, &a_u, sizeof(a_f));
+  double exact_d = 1.0 / std::sqrt(static_cast<double>(a_f));
+  float ref_f = static_cast<float>(exact_d);
+  uint32_t ref_u;
+  std::memcpy(&ref_u, &ref_f, sizeof(ref_u));
+
+  uint32_t sign_r = res_u >> 31;
+  uint32_t exp_r = (res_u >> 23) & 0xFFu;
+  uint32_t frac_r = res_u & 0x7FFFFFu;
+
+  int64_t u_err = ulp_diff(res_u, ref_u);
+
+  if (sign_r != 0u || exp_r == 0u) {
+    return {false, ref_u, u_err, 1e300};
+  }
+
+  // A = M_A * 2^e_a, R = M_R * 2^e_r (e = exp - 150)
+  // A * R^2 = (M_A * M_R^2) * 2^delta, delta = e_a + 2*e_r
+  // M_A * M_R^2 in [2^69, 2^72) より、A * R^2 ≈ 1 の必要条件は delta in [-73, -68]
+  // 両辺に 2^(40 - delta) を掛けると:
+  //   LO_SQ << (-delta) < (M_A * M_R^2) << 40 < HI_SQ << (-delta)
+  // 最大値は HI_SQ << 73 < 2^114 < 2^128 で __uint128_t オーバーフローなし
+  int e_a = static_cast<int>(exp_a) - 150;
+  int e_r = static_cast<int>(exp_r) - 150;
+  int delta = e_a + 2 * e_r;
+
+  bool ok = false;
+  if (delta >= -73 && delta <= -68) {
+    constexpr uint64_t LO_1 = (1ULL << 20) - 1ULL;
+    constexpr uint64_t HI_1 = (1ULL << 20) + 1ULL;
+    constexpr uint64_t LO_SQ = LO_1 * LO_1;  // (2^20 - 1)^2 < 2^40
+    constexpr uint64_t HI_SQ = HI_1 * HI_1;  // (2^20 + 1)^2 < 2^41
+
+    uint64_t m_a = (1ULL << 23) | frac_a;
+    uint64_t m_r = (1ULL << 23) | frac_r;
+    uint64_t m_r_sq = m_r * m_r;  // < 2^48
+
+    int neg_delta = -delta;  // 68..73
+    __uint128_t mid = (static_cast<__uint128_t>(m_a) * static_cast<__uint128_t>(m_r_sq)) << 40;
+    __uint128_t lhs_lo = static_cast<__uint128_t>(LO_SQ) << neg_delta;
+    __uint128_t lhs_hi = static_cast<__uint128_t>(HI_SQ) << neg_delta;
+    ok = (lhs_lo < mid) && (mid < lhs_hi);
+  }
+
+  double r_d = std::ldexp(static_cast<double>((1u << 23) | frac_r), e_r);
+  double bound_d = exact_d * (1.0 / 1048576.0);  // (1/sqrt(A)) * 2^-20
+  double ratio = std::fabs(r_d - exact_d) / bound_d;
+
+  return {ok, ref_u, u_err, ratio};
+}
+
 }  // namespace fpu_spec

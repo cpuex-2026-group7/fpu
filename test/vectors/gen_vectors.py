@@ -28,7 +28,7 @@ from ref.fp32 import (  # noqa: E402
     pack_fp32,
 )
 
-ALL_OPS = ("fadd", "fmul", "fdiv", "fsqrt", "ftoi", "itof")
+ALL_OPS = ("fadd", "fmul", "fdiv", "fsqrt", "frsqrt", "ftoi", "itof")
 
 # float_spec.pdf 定義域 (-2^127, 2^127) 内の代表コーナー値 (A案では exp=0 はすべて 0)
 CORNER_FP32_POS = [
@@ -272,6 +272,30 @@ def gen_fsqrt_vectors(num_random: int, seed: int) -> list[str]:
     return [f"{a:08x}" for a in vecs]
 
 
+def gen_frsqrt_vectors(num_random: int, seed: int) -> list[str]:
+    rng = random.Random(seed)
+    vecs: list[int] = []
+
+    # 1. 非負コーナー値 (+0, -0, 非正規化ビット列, 偶奇指数境界, 完全平方 1.0/4.0/0.25 など)
+    vecs.extend(CORNER_FP32_POS)
+    vecs.extend([0x80000000, 0x80000001, 0x807FFFFF])  # A案では 0.0 -> frsqrt(0)=0 ガード確認
+    vecs.extend([0x3E800000, 0x407FFFFF, 0x40800000])  # 0.25, 4-2^-22 (addr=511下端), 4.0 (addr=512上端)
+
+    # 偶奇指数ごとの仮数境界 (1024区間 LUT のインデックス境界・ボロー/溢れ境界)
+    for exp in (1, 2, 125, 126, 127, 128, 129, 252, 253):
+        for frac in (
+            0x000000, 0x000001, 0x003FFF, 0x004000,
+            0x3FFFFF, 0x400000, 0x7FBFFF, 0x7FC000, 0x7FFFFE, 0x7FFFFF,
+        ):
+            vecs.append(pack_fp32(0, exp, frac))
+
+    # 2. ランダム (0 <= A < 2^127)
+    for _ in range(num_random):
+        vecs.append(_rand_fp32_domain(rng, allow_neg=False, exp_lo=1, exp_hi=253))
+
+    return [f"{a:08x}" for a in vecs]
+
+
 def gen_ftoi_vectors(num_random: int, seed: int) -> list[str]:
     rng = random.Random(seed)
     vecs: list[int] = []
@@ -377,6 +401,7 @@ GENERATORS = {
     "fmul": gen_fmul_vectors,
     "fdiv": gen_fdiv_vectors,
     "fsqrt": gen_fsqrt_vectors,
+    "frsqrt": gen_frsqrt_vectors,
     "ftoi": gen_ftoi_vectors,
     "itof": gen_itof_vectors,
 }

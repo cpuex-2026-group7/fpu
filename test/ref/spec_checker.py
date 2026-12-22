@@ -104,7 +104,7 @@ class SummaryReport:
             f"  仕様対象 (検査) : {self.checked} (定義域外スキップ: {self.skipped_out_of_domain})",
             f"  PASS / FAIL     : {self.passed} / {self.failed} (うち X/Z 不定値: {self.xz_errors})",
         ]
-        if self.checked > 0 and self.op in ("fadd", "fsub", "fmul", "fdiv", "fsqrt"):
+        if self.checked > 0 and self.op in ("fadd", "fsub", "fmul", "fdiv", "fsqrt", "frsqrt"):
             lines.append(f"  最大誤差比      : {self.max_err_ratio:.6e} (abs_err / spec_bound; < 1.0 が合格基準)")
             lines.append(f"  最大相対誤差    : {self.max_rel_err:.6e}")
         if self.ulp_hist:
@@ -141,6 +141,15 @@ def _sqrt_reference_rne(a_val: Fraction) -> int:
     # a_val = mant * 2^shift の形なので Decimal(num) / Decimal(den) は十分高精度
     d = (Decimal(a_val.numerator) / Decimal(a_val.denominator)).sqrt()
     # Decimal を厳密 Fraction に変換してから RNE 化 (60桁精度なら単精度24bitに対し完全に正確)
+    return fraction_to_rne_fp32(Fraction(d))
+
+
+def _rsqrt_reference_rne(a_val: Fraction) -> int:
+    """frsqrt のレポート・ULP 計算用に高精度 Decimal で RNE 参照 fp32 ビット列を求める."""
+    if a_val == 0:
+        return 0x00000000
+    getcontext().prec = 60
+    d = Decimal(1) / (Decimal(a_val.numerator) / Decimal(a_val.denominator)).sqrt()
     return fraction_to_rne_fp32(Fraction(d))
 
 
@@ -318,6 +327,60 @@ def check_fsqrt(a_u: int, res_u: int | None) -> CheckResult:
         exact_f = math.sqrt(_safe_float(a))
         abs_err_f = abs(_safe_float(r) - exact_f)
         bound_f = float(EPS)
+        rel_f = abs_err_f / exact_f
+
+    u_err = ulp_diff(res_u, exp_rne)
+    reason = "" if passed else (
+        f"|err|={abs_err_f:.6e} >= bound={bound_f:.6e} "
+        f"(got={format_fp32(res_u)}, exact={exact_f:+.8e}, ulp={u_err:+d})"
+    )
+    return CheckResult(
+        passed=passed,
+        in_domain=True,
+        reason=reason,
+        abs_err=abs_err_f,
+        bound=bound_f,
+        rel_err=rel_f,
+        ulp_err=u_err,
+        expected_u32=exp_rne,
+    )
+
+
+def check_frsqrt(a_u: int, res_u: int | None) -> CheckResult:
+    """frsqrt の独自実装基準 (float_spec.pdf fdiv/fsqrt 準拠 / A案) 厳密判定.
+
+    条件:
+      - A == 0 (exp == 0): A案仕様として 0.0 (exp_r == 0) を返すこと
+      - 0 < A < 2^127:
+          |R - 1/sqrt(A)| < max((1/sqrt(A)) * 2^-20, 2^-126)
+        すべての正の正規化数で 1/sqrt(A) > 2^-63.5 より (1/sqrt(A))*2^-20 > 2^-83.5 >> 2^-126。
+        両辺の平方による有理数不等式:
+          R > 0 かつ (1 - 2^-20)^2 < A * R^2 < (1 + 2^-20)^2
+        により丸め誤差ゼロで厳密判定する。
+    """
+    a = bits_to_fraction(a_u)
+    if not (0 <= a < LIMIT_127):
+        return CheckResult(passed=True, in_domain=False, reason="out of spec domain")
+
+    exp_rne = _rsqrt_reference_rne(a)
+    if res_u is None:
+        return CheckResult(passed=False, in_domain=True, reason="X/Z or invalid HEX in output", expected_u32=exp_rne)
+    if not is_valid_fp32(res_u):
+        return CheckResult(passed=False, in_domain=True, reason="invalid fp32 output", expected_u32=exp_rne)
+
+    r = bits_to_fraction(res_u)
+    if a == 0:
+        passed = (r == 0)
+        abs_err_f = _safe_float(abs(r))
+        bound_f = float(EPS)
+        rel_f = 0.0 if r == 0 else math.inf
+        exact_f = 0.0
+    else:
+        a_r_sq = a * r * r
+        passed = (r > 0) and (SQRT_LO_SQ < a_r_sq < SQRT_HI_SQ)
+        exact_f = 1.0 / math.sqrt(_safe_float(a))
+        abs_err_f = abs(_safe_float(r) - exact_f)
+        bound_f = max(exact_f * (2.0**-20), float(EPS))
         rel_f = abs_err_f / exact_f
 
     u_err = ulp_diff(res_u, exp_rne)

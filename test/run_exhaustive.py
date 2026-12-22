@@ -24,11 +24,12 @@ REPO_ROOT = TEST_DIR.parent
 EXHAUSTIVE_DIR = TEST_DIR / "exhaustive"
 WORK_DIR = TEST_DIR / "work" / "verilator"
 
-SUPPORTED_OPS = ("itof", "ftoi", "fsqrt")
+SUPPORTED_OPS = ("itof", "ftoi", "fsqrt", "frsqrt")
 DEFAULT_LATENCIES: dict[str, int] = {
     "itof": 2,
-    "ftoi": 1,
+    "ftoi": 2,
     "fsqrt": 2,
+    "frsqrt": 2,
 }
 
 
@@ -99,13 +100,13 @@ def build_and_run(op: str, latency: int, threads: int, force_rebuild: bool) -> i
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="1入力 FPU 命令 (itof/ftoi/fsqrt) Verilator 全数テストランナー")
-    parser.add_argument("op", choices=SUPPORTED_OPS, help="対象命令 (itof, ftoi, fsqrt)")
+    parser = argparse.ArgumentParser(description="1入力 FPU 命令 (itof/ftoi/fsqrt/frsqrt) Verilator 全数テストランナー")
+    parser.add_argument("op", choices=SUPPORTED_OPS, help="対象命令 (itof, ftoi, fsqrt, frsqrt)")
     parser.add_argument(
         "--latency",
         type=int,
         default=None,
-        help="パイプラインレイテンシ段数 (省略時は既定段数: itof=2, ftoi=1, fsqrt=2)",
+        help="パイプラインレイテンシ段数 (省略時は既定段数: itof=2, ftoi=2, fsqrt=2, frsqrt=2)",
     )
     parser.add_argument(
         "--threads",
